@@ -132,40 +132,60 @@
   }
 
   function drawHouse(g, hx, baseY, r) {
-    var w = Math.max(58, H * 0.090);
-    var wallH = H * 0.052;
-    var roofH = H * 0.040;
-    grid(g, hx - w / 2 - cell, baseY - wallH - cell, hx + w / 2 + cell, baseY + cell, function (x, y) {
-      if (y < baseY - wallH || y > baseY) return;
-      if (Math.abs(x - hx) > w / 2) return;
-      if (y > baseY - wallH * 0.6 && Math.abs(x - (hx - w * 0.20)) < cell * 0.6) {
-        put(g, x, y, pick(r, CHARS), '#4b5f73', fs * 0.9, 1);
+    var st = Math.max(4.5, cell * 0.72);
+    var fsz = st * 1.15;
+    var w = Math.max(96, H * 0.150);        // wall width
+    var wallH = Math.max(54, H * 0.085);
+    var roofH = Math.max(44, H * 0.070);
+    var over = w * 0.18;                    // roof overhang each side
+    var halfW = w / 2;
+    var roofHalf = halfW + over;
+
+    // walls
+    grid(g, hx - halfW, baseY - wallH, hx + halfW, baseY, function (x, y) {
+      var px = (x - hx), py = (y - baseY);
+      // door (left part of facade)
+      if (py > -wallH * 0.52 && px < -w * 0.08 && px > -w * 0.30) {
+        if (r() < 0.9) put(g, x, y, pick(r, CHARS), '#46596d', fsz, 1);
         return;
       }
-      if (r() < 0.95) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_WALL), fs * 0.9, 1);
-    });
-    grid(g, hx - w * 0.64 - cell, baseY - wallH - roofH - cell, hx + w * 0.64 + cell, baseY - wallH, function (x, y) {
-      if (y < baseY - wallH - roofH || y > baseY - wallH) return;
-      var frac = (y - (baseY - wallH - roofH)) / roofH;
-      var hw = w * 0.64 * frac;
-      if (Math.abs(x - hx) <= hw) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_ROOF), fs * 0.9, 1);
-    });
-    var wx = hx + w * 0.16, wy = baseY - wallH * 0.55;
+      if (r() < 0.96) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_WALL), fsz, 1);
+    }, st);
+
+    // roof (triangle)
+    grid(g, hx - roofHalf, baseY - wallH - roofH, hx + roofHalf, baseY - wallH, function (x, y) {
+      var frac = (y - (baseY - wallH - roofH)) / roofH; // 0 at top, 1 at eaves
+      var hw = roofHalf * frac;
+      if (Math.abs(x - hx) > hw) return;
+      // snow edge on the roof top-left slope
+      var edge = hw - Math.abs(x - hx) < st * 1.1 && frac < 0.8;
+      var col = (edge && r() < 0.55) ? pick(r, TREE_SNOW) : pick(r, HOUSE_ROOF);
+      if (r() < 0.97) put(g, x, y, pick(r, CHARS), col, fsz, 1);
+    }, st);
+
+    // glowing window (2x2 cells of finer step)
+    var wx = hx + w * 0.16, wy = baseY - wallH * 0.58;
     g.save();
     g.shadowColor = 'rgba(246, 198, 100, 0.95)';
-    g.shadowBlur = cell * 2.4;
+    g.shadowBlur = st * 3;
     for (var dy = -1; dy <= 0; dy++) {
       for (var dx = -1; dx <= 0; dx++) {
-        put(g, wx + dx * cell, wy + dy * cell, pick(r, CHARS), pick(r, WINDOW), fs, 1);
+        put(g, wx + dx * st, wy + dy * st, pick(r, CHARS), pick(r, WINDOW), fsz * 1.1, 1);
       }
     }
     g.restore();
-    var cx = hx + w * 0.26;
-    var cy = baseY - wallH - roofH * 0.55;
-    put(g, cx, cy, pick(r, CHARS), pick(r, HOUSE_ROOF), fs * 0.9, 1);
-    put(g, cx, cy - cell, pick(r, CHARS), pick(r, HOUSE_ROOF), fs * 0.9, 1);
-    for (var s = 0; s < 4; s++) {
-      put(g, cx + cell * (0.5 + s * 0.55) + (r() - 0.5) * cell * 0.8, cy - cell * (1.8 + s * 0.9), pick(r, CHARS), pick(r, SMOKE), fs * 0.85, 0.75 - s * 0.13);
+
+    // chimney with smoke
+    var cx = hx + w * 0.24;
+    var cTop = baseY - wallH - roofH * 0.45;
+    grid(g, cx - st, cTop - st * 1.6, cx + st, baseY - wallH - roofH * 0.15, function (x, y) {
+      if (r() < 0.92) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_ROOF), fsz, 1);
+    }, st);
+    for (var s = 0; s < 5; s++) {
+      put(g,
+        cx + st * (0.3 + s * 0.5) + Math.sin(s * 1.7) * st * 0.7,
+        cTop - st * (2.2 + s * 1.15),
+        pick(r, CHARS), pick(r, SMOKE), fsz * 0.95, 0.7 - s * 0.12);
     }
   }
 
@@ -200,7 +220,7 @@
     drawTree(g, W * 0.735, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
     drawTree(g, W * 0.575, groundY - H * 0.055, H * 0.085, H * 0.030, r, { pale: true, density: 0.75 });
     drawTree(g, W * 0.615, groundY - H * 0.048, H * 0.065, H * 0.024, r, { pale: true, density: 0.75 });
-    drawHouse(g, W * 0.800, groundY - H * 0.055, r);
+    drawHouse(g, W * 0.790, groundY - H * 0.040, r);
 
     drawTree(g, W * 0.085, groundY, H * 0.46, H * 0.150, r);
     drawTree(g, W * 0.185, groundY + H * 0.005, H * 0.33, H * 0.108, r);
