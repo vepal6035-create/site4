@@ -5,15 +5,445 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Наш сайт 4</title>
 <style>
-  html, body {
-    margin: 0;
-    padding: 0;
-    width: 100%;
-    height: 100%;
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #fbfdff; overflow: hidden; }
+  #scene { position: fixed; inset: 0; display: block; z-index: 0; }
+  .widget {
+    position: fixed; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    width: min(560px, calc(100vw - 48px));
+    box-sizing: border-box;
     background: #ffffff;
+    border: 1px solid #e6edf5;
+    border-radius: 22px;
+    box-shadow: 0 30px 80px rgba(38, 58, 82, 0.14), 0 4px 16px rgba(38, 58, 82, 0.06);
+    padding: 38px 38px 30px;
+    text-align: center;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    z-index: 10;
+    transition: transform .22s ease, box-shadow .22s ease;
+    will-change: transform;
+  }
+  .widget.dragging { cursor: grabbing; transition: none; box-shadow: 0 38px 90px rgba(38, 58, 82, 0.2); }
+  .widget:focus-visible { outline: 2px solid #9dc3e6; outline-offset: 4px; }
+  .widget h1 { margin: 0 0 12px; font: 700 clamp(26px, 4.4vw, 38px)/1.18 "Segoe UI", Arial, sans-serif; color: #14202c; letter-spacing: .2px; }
+  .widget p { margin: 0; font: 400 clamp(15px, 2.4vw, 19px)/1.55 "Segoe UI", Arial, sans-serif; color: #5d6f82; }
+  .widget .hint { margin-top: 20px; font: 600 11px/1 "Segoe UI", Arial, sans-serif; letter-spacing: 2px; text-transform: uppercase; color: #b6c3d2; }
+  @media (max-width: 480px) {
+    .widget { padding: 28px 22px 24px; border-radius: 18px; }
+    .widget h1 { margin-bottom: 10px; }
+    .widget .hint { margin-top: 16px; }
   }
 </style>
 </head>
 <body>
+<canvas id="scene" aria-hidden="true"></canvas>
+<section class="widget" id="widget" tabindex="0" aria-label="Обучение пройдено. Теперь начнём отгадывать посерьёзнее.">
+  <h1>Обучение пройдено</h1>
+  <p>Теперь начнём отгадывать посерьёзнее.</p>
+  <div class="hint">← сдвинь в сторону →</div>
+</section>
+<script>
+(function () {
+  'use strict';
+  var canvas = document.getElementById('scene');
+  var ctx = canvas.getContext('2d');
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  var TREE = ['#546c81', '#5e768b', '#688096', '#738ba0', '#7d94a8'];
+  var TREE_SNOW = ['#c6daea', '#d3e3f1', '#dfeaf6'];
+  var TREE_PALE = ['#a7bccf', '#b1c5d6', '#bccfdf'];
+  var TRUNK = ['#6a584a', '#74604f', '#5e4d40'];
+  var HOUSE_WALL = ['#6e8295', '#788c9f', '#65798c'];
+  var HOUSE_ROOF = ['#4c6277', '#566c81'];
+  var WINDOW = ['#f6c96a', '#f3bd52', '#ffd97f'];
+  var SMOKE = ['#d5e1ec', '#c8d7e5', '#e0eaf3'];
+  var GROUND = ['#dbe8f4', '#e5eff9', '#d0e2f0'];
+  var FLAKE = ['#c9dced', '#d6e6f4', '#bad2e7'];
+  var FOX_ORANGE = ['#d9793a', '#d4743a', '#e08345', '#c96c31', '#dc7e40'];
+  var FOX_CREAM = ['#f4ead9', '#eee2cf', '#f7efe1'];
+  var FOX_LEG = ['#5f3a22', '#6b4226', '#523019'];
+
+  var W = 0, H = 0, DPR = 1, cell = 9, fs = 10, groundY = 0;
+  var staticLayer = null, flakes = [], raf = 0, lastT = 0;
+
+  function rng(seed) {
+    var a = seed >>> 0;
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function pick(r, arr) { return arr[(r() * arr.length) | 0]; }
+  function put(g, x, y, ch, color, size, alpha) {
+    g.globalAlpha = (alpha === undefined ? 1 : alpha);
+    g.font = 'bold ' + Math.round(size) + 'px Consolas, "Courier New", monospace';
+    g.fillStyle = color;
+    g.fillText(ch, x, y);
+    g.globalAlpha = 1;
+  }
+  function grid(g, x0, y0, x1, y1, fn) {
+    var i0 = Math.floor(x0 / cell), i1 = Math.ceil(x1 / cell);
+    var j0 = Math.floor(y0 / cell), j1 = Math.ceil(y1 / cell);
+    for (var j = j0; j <= j1; j++) {
+      for (var i = i0; i <= i1; i++) {
+        var x = (i + 0.5) * cell, y = (j + 0.5) * cell;
+        if (x < x0 || x > x1 || y < y0 || y > y1) continue;
+        fn(x, y);
+      }
+    }
+  }
+  function drawTree(g, tx, baseY, h, halfW, r, opts) {
+    opts = opts || {};
+    var palette = opts.pale ? TREE_PALE : TREE;
+    var density = opts.density || 0.92;
+    var tiers = [
+      { a: baseY - h * 0.55, b: baseY - h * 0.10, w: halfW },
+      { a: baseY - h * 0.79, b: baseY - h * 0.40, w: halfW * 0.74 },
+      { a: baseY - h * 1.00, b: baseY - h * 0.64, w: halfW * 0.46 }
+    ];
+    var trunkHalf = Math.max(cell * 0.5, halfW * 0.10);
+    var top = baseY - h * 1.02;
+    grid(g, tx - halfW - cell, top - cell, tx + halfW + cell, baseY + cell, function (x, y) {
+      if (y > baseY - h * 0.14 && y <= baseY + cell * 0.5 && Math.abs(x - tx) <= trunkHalf) {
+        if (r() < 0.85) put(g, x, y, pick(r, CHARS), pick(r, TRUNK), fs * 0.9, 1);
+        return;
+      }
+      for (var k = 0; k < tiers.length; k++) {
+        var t = tiers[k];
+        if (y >= t.a && y <= t.b) {
+          var frac = (y - t.a) / (t.b - t.a);
+          var hw = t.w * frac;
+          if (Math.abs(x - tx) <= hw) {
+            if (r() > density) return;
+            var edge = hw - Math.abs(x - tx) < cell * 0.9;
+            var col = (edge && r() < 0.30) ? pick(r, TREE_SNOW) : pick(r, palette);
+            put(g, x, y, pick(r, CHARS), col, fs * 0.92, 0.98);
+            return;
+          }
+        }
+      }
+    });
+  }
+
+  function drawHouse(g, hx, baseY, r) {
+    var w = Math.max(52, H * 0.082);
+    var wallH = H * 0.048;
+    var roofH = H * 0.036;
+    grid(g, hx - w / 2 - cell, baseY - wallH - cell, hx + w / 2 + cell, baseY + cell, function (x, y) {
+      if (y < baseY - wallH || y > baseY) return;
+      if (Math.abs(x - hx) > w / 2) return;
+      if (y > baseY - wallH * 0.6 && Math.abs(x - (hx - w * 0.20)) < cell * 0.6) {
+        put(g, x, y, pick(r, CHARS), '#4b5f73', fs * 0.9, 1);
+        return;
+      }
+      if (r() < 0.95) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_WALL), fs * 0.9, 1);
+    });
+    grid(g, hx - w * 0.64 - cell, baseY - wallH - roofH - cell, hx + w * 0.64 + cell, baseY - wallH, function (x, y) {
+      if (y < baseY - wallH - roofH || y > baseY - wallH) return;
+      var frac = (y - (baseY - wallH - roofH)) / roofH;
+      var hw = w * 0.64 * frac;
+      if (Math.abs(x - hx) <= hw) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_ROOF), fs * 0.9, 1);
+    });
+    var wx = hx + w * 0.16, wy = baseY - wallH * 0.55;
+    g.save();
+    g.shadowColor = 'rgba(246, 198, 100, 0.95)';
+    g.shadowBlur = cell * 2.4;
+    for (var dy = -1; dy <= 0; dy++) {
+      for (var dx = -1; dx <= 0; dx++) {
+        put(g, wx + dx * cell, wy + dy * cell, pick(r, CHARS), pick(r, WINDOW), fs, 1);
+      }
+    }
+    g.restore();
+    var cx = hx + w * 0.26;
+    var cy = baseY - wallH - roofH * 0.55;
+    put(g, cx, cy, pick(r, CHARS), pick(r, HOUSE_ROOF), fs * 0.9, 1);
+    put(g, cx, cy - cell, pick(r, CHARS), pick(r, HOUSE_ROOF), fs * 0.9, 1);
+    for (var s = 0; s < 4; s++) {
+      put(g, cx + cell * (0.5 + s * 0.55) + (r() - 0.5) * cell * 0.8, cy - cell * (1.8 + s * 0.9), pick(r, CHARS), pick(r, SMOKE), fs * 0.85, 0.75 - s * 0.13);
+    }
+  }
+
+  function drawGround(g, r) {
+    grid(g, 0, groundY - cell * 0.5, W, H, function (x, y) {
+      if (y < groundY - cell * 0.5) return;
+      var depth = Math.min(1, (y - groundY) / Math.max(1, H - groundY));
+      var p = 0.10 + depth * 0.16;
+      if (r() < p) put(g, x, y, pick(r, CHARS), pick(r, GROUND), fs * 0.88, 0.85);
+    });
+    for (var k = 0; k < 2; k++) {
+      var baseY = groundY + H * (0.035 + k * 0.055);
+      for (var x = cell * 0.5; x < W; x += cell * 1.15) {
+        var y = baseY + Math.sin((x / W) * Math.PI * 2.4 + k * 2.1) * H * 0.006;
+        if (r() < 0.6) put(g, x, y, pick(r, CHARS), pick(r, GROUND), fs * 0.9, 0.75);
+      }
+    }
+  }
+
+  function buildScene() {
+    var c = document.createElement('canvas');
+    c.width = canvas.width;
+    c.height = canvas.height;
+    var g = c.getContext('2d');
+    g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    g.fillStyle = '#fbfdff';
+    g.fillRect(0, 0, W, H);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    var r = rng(20261218);
+
+    drawTree(g, W * 0.665, groundY - H * 0.05, H * 0.13, H * 0.045, r, { pale: true, density: 0.8 });
+    drawTree(g, W * 0.835, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
+    drawHouse(g, W * 0.745, groundY - H * 0.055, r);
+
+    drawTree(g, W * 0.085, groundY, H * 0.46, H * 0.150, r);
+    drawTree(g, W * 0.185, groundY + H * 0.005, H * 0.33, H * 0.108, r);
+    drawTree(g, W * 0.030, groundY + H * 0.010, H * 0.23, H * 0.075, r);
+    drawTree(g, W * 0.905, groundY, H * 0.43, H * 0.140, r);
+    drawTree(g, W * 0.975, groundY + H * 0.005, H * 0.29, H * 0.095, r);
+
+    drawGround(g, r);
+    drawFox(g, W * 0.33, groundY + H * 0.025, H * 0.135);
+    return c;
+  }
+  function drawFox(g, fx, fy, fh) {
+    var r = rng(77031);
+    var u = fh;
+    var cf = Math.max(6, Math.round(cell * 0.8));
+    var fsz = cf * 1.15;
+
+    function inTri(px, py, ax, ay, bx, by, cx, cy) {
+      var d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
+      var d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy);
+      var d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay);
+      var neg = (d1 < 0) || (d2 < 0) || (d3 < 0);
+      var pos = (d1 > 0) || (d2 > 0) || (d3 > 0);
+      return !(neg && pos);
+    }
+    function inEllipse(px, py, ex, ey, rx, ry) {
+      var dx = (px - ex) / rx, dy = (py - ey) / ry;
+      return dx * dx + dy * dy <= 1;
+    }
+    function segDist(px, py, ax, ay, bx, by) {
+      var vx = bx - ax, vy = by - ay;
+      var wx = px - ax, wy = py - ay;
+      var t = (wx * vx + wy * vy) / (vx * vx + vy * vy);
+      if (t < 0) t = 0; else if (t > 1) t = 1;
+      var dx = px - (ax + t * vx), dy = py - (ay + t * vy);
+      return Math.sqrt(dx * dx + dy * dy);
+    }
+    function inCapsule(px, py, ax, ay, bx, by, rad) {
+      return segDist(px, py, ax, ay, bx, by) <= rad;
+    }
+
+    var tailPts = [];
+    var p0x = -1.18, p0y = -0.62, p1x = -1.66, p1y = -0.92, p2x = -1.95, p2y = -0.32;
+    for (var s = 0; s <= 28; s++) {
+      var t = s / 28, mt = 1 - t;
+      tailPts.push({
+        x: mt * mt * p0x + 2 * mt * t * p1x + t * t * p2x,
+        y: mt * mt * p0y + 2 * mt * t * p1y + t * t * p2y,
+        t: t
+      });
+    }
+    function tailInfo(px, py) {
+      var best = 1e9, bestT = 0;
+      for (var s2 = 0; s2 < tailPts.length - 1; s2++) {
+        var a = tailPts[s2], b = tailPts[s2 + 1];
+        var vx = b.x - a.x, vy = b.y - a.y;
+        var wx = px - a.x, wy = py - a.y;
+        var tt = (wx * vx + wy * vy) / (vx * vx + vy * vy);
+        if (tt < 0) tt = 0; else if (tt > 1) tt = 1;
+        var dx = px - (a.x + tt * vx), dy = py - (a.y + tt * vy);
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < best) { best = d; bestT = a.t + (b.t - a.t) * tt; }
+      }
+      return { d: best, t: bestT };
+    }
+    function tailRadius(t) {
+      return 0.055 + Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.04)), 0.8) * 0.125;
+    }
+
+    function body(px, py) { return inEllipse(px, py, -0.62, -0.62, 0.52, 0.19); }
+    function haunch(px, py) { return inEllipse(px, py, -1.00, -0.58, 0.17, 0.16); }
+    function chest(px, py) { return inEllipse(px, py, -0.22, -0.56, 0.13, 0.14); }
+    function head(px, py) { return inEllipse(px, py, 0.02, -0.80, 0.135, 0.135); }
+    function snout(px, py) { return inTri(px, py, 0.02, -0.87, 0.02, -0.71, 0.27, -0.775); }
+    function ear1(px, py) { return inTri(px, py, -0.045, -0.90, 0.015, -1.09, 0.08, -0.88); }
+    function ear2(px, py) { return inTri(px, py, -0.145, -0.89, -0.105, -1.06, -0.02, -0.87); }
+    function neck(px, py) {
+      return inTri(px, py, -0.30, -0.78, -0.02, -0.86, -0.05, -0.60) ||
+             inTri(px, py, -0.30, -0.78, -0.05, -0.60, -0.34, -0.52);
+    }
+    function leg1(px, py) { return inCapsule(px, py, -0.10, -0.52, -0.055, -0.004, 0.030); }
+    function leg2(px, py) { return inCapsule(px, py, -0.22, -0.50, -0.255, -0.004, 0.026); }
+    function leg3(px, py) { return inCapsule(px, py, -0.93, -0.52, -0.86, -0.004, 0.034); }
+    function leg4(px, py) { return inCapsule(px, py, -1.06, -0.50, -1.14, -0.004, 0.030); }
+
+    var x0 = fx - 2.05 * u, x1 = fx + 0.30 * u;
+    var y0 = fy - 1.12 * u, y1 = fy + 0.01 * u;
+    grid(g, x0, y0, x1, y1, function (gx, gy) {
+      var px = (gx - fx) / u;
+      var py = (gy - fy) / u;
+      var color = null;
+      if (body(px, py)) {
+        color = (chest(px, py) || py > -0.50) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+      } else if (haunch(px, py)) {
+        color = pick(r, FOX_ORANGE);
+      } else if (neck(px, py)) {
+        color = (py > -0.62) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+      } else if (ear1(px, py) || ear2(px, py)) {
+        color = py < -1.00 ? pick(r, FOX_LEG) : pick(r, FOX_ORANGE);
+      } else if (head(px, py)) {
+        color = inEllipse(px, py, 0.055, -0.735, 0.055, 0.045) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+      } else if (snout(px, py)) {
+        color = py > -0.775 ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+      } else if (leg1(px, py) || leg2(px, py) || leg3(px, py) || leg4(px, py)) {
+        color = pick(r, FOX_LEG);
+      } else {
+        var ti = tailInfo(px, py);
+        if (ti.d <= tailRadius(ti.t)) {
+          color = ti.t > 0.74 ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+        }
+      }
+      if (!color) return;
+      put(g, gx, gy, pick(r, CHARS), color, fsz, 1);
+    });
+
+    put(g, fx + 0.075 * u, fy - 0.835 * u, '0', '#33241a', fsz * 1.05, 1);
+    put(g, fx + 0.245 * u, fy - 0.775 * u, '0', '#2c1e15', fsz * 1.05, 1);
+  }
+  function initFlakes() {
+    flakes = [];
+    var count = Math.max(14, Math.round(W * H / 26000));
+    var r = rng(918273);
+    for (var i = 0; i < count; i++) {
+      flakes.push({
+        x: r() * W, y: r() * H,
+        vy: 10 + r() * 22,
+        amp: 4 + r() * 10,
+        sway: 0.5 + r() * 0.9,
+        phase: r() * Math.PI * 2,
+        ch: CHARS[(r() * CHARS.length) | 0],
+        color: pick(r, FLAKE),
+        size: fs * (0.75 + r() * 0.4),
+        alpha: 0.35 + r() * 0.45
+      });
+    }
+  }
+
+  function drawFrame(dt) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(staticLayer, 0, 0);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    var t = performance.now() / 1000;
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      if (dt > 0) {
+        f.y += f.vy * dt;
+        f.x += Math.sin(t * f.sway + f.phase) * f.amp * dt;
+        if (f.y > H + 12) { f.y = -12; f.x = Math.random() * W; }
+      }
+      put(ctx, f.x, f.y, f.ch, f.color, f.size, f.alpha);
+    }
+  }
+
+  function startLoop() {
+    if (raf) cancelAnimationFrame(raf);
+    lastT = 0;
+    var step = function (now) {
+      if (!lastT) lastT = now;
+      var dt = Math.min(0.05, (now - lastT) / 1000);
+      lastT = now;
+      drawFrame(dt);
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  }
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    cell = Math.max(7, Math.min(11, Math.round(Math.min(W, H) / 85)));
+    fs = cell * 1.12;
+    groundY = H * 0.84;
+    staticLayer = buildScene();
+    initFlakes();
+    if (reduceMotion) {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      drawFrame(0);
+    } else {
+      startLoop();
+    }
+  }
+
+  var resizeTimer = 0;
+  window.addEventListener('resize', function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 150);
+  });
+
+  // --- draggable widget (horizontal only) ---
+  var widget = document.getElementById('widget');
+  var offset = 0, drag = null;
+  function maxOffset() {
+    var cw = widget.offsetWidth || 300;
+    return Math.max(0, window.innerWidth / 2 - cw * 0.05 - 8);
+  }
+  function clampOffset(v) {
+    var m = maxOffset();
+    return Math.max(-m, Math.min(m, v));
+  }
+  function applyOffset() {
+    widget.style.transform = 'translate(-50%, -50%) translateX(' + offset + 'px)';
+  }
+  widget.addEventListener('pointerdown', function (e) {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    drag = { id: e.pointerId, startX: e.clientX, startOffset: offset };
+    widget.classList.add('dragging');
+    try { widget.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+  });
+  widget.addEventListener('pointermove', function (e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    offset = clampOffset(drag.startOffset + (e.clientX - drag.startX));
+    applyOffset();
+  });
+  function endDrag(e) {
+    if (!drag || (e && e.pointerId !== drag.id)) return;
+    drag = null;
+    widget.classList.remove('dragging');
+  }
+  widget.addEventListener('pointerup', endDrag);
+  widget.addEventListener('pointercancel', endDrag);
+  widget.addEventListener('lostpointercapture', endDrag);
+  widget.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      offset = clampOffset(offset + (e.key === 'ArrowLeft' ? -48 : 48));
+      applyOffset();
+      e.preventDefault();
+    }
+  });
+  window.addEventListener('resize', function () {
+    offset = clampOffset(offset);
+    applyOffset();
+  });
+
+  resize();
+  applyOffset();
+})();
+</script>
 </body>
 </html>
