@@ -197,8 +197,7 @@
     g.textBaseline = 'middle';
     var r = rng(20261218);
 
-    drawTree(g, W * 0.665, groundY - H * 0.05, H * 0.13, H * 0.045, r, { pale: true, density: 0.8 });
-    drawTree(g, W * 0.835, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
+    drawTree(g, W * 0.735, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
     drawTree(g, W * 0.575, groundY - H * 0.055, H * 0.085, H * 0.030, r, { pale: true, density: 0.75 });
     drawTree(g, W * 0.615, groundY - H * 0.048, H * 0.065, H * 0.024, r, { pale: true, density: 0.75 });
     drawHouse(g, W * 0.800, groundY - H * 0.055, r);
@@ -206,14 +205,14 @@
     drawTree(g, W * 0.085, groundY, H * 0.46, H * 0.150, r);
     drawTree(g, W * 0.185, groundY + H * 0.005, H * 0.33, H * 0.108, r);
     drawTree(g, W * 0.030, groundY + H * 0.010, H * 0.23, H * 0.075, r);
-    drawTree(g, W * 0.905, groundY, H * 0.43, H * 0.140, r);
-    drawTree(g, W * 0.975, groundY + H * 0.005, H * 0.29, H * 0.095, r);
+    drawTree(g, W * 0.945, groundY, H * 0.43, H * 0.140, r);
+    drawTree(g, W * 1.005, groundY + H * 0.005, H * 0.29, H * 0.095, r);
 
     drawGround(g, r);
 
     var u = Math.min(H * 0.17, (W - 20) / 2.5);
     var fx = Math.max(W * 0.27, 10 + 2.15 * u);
-    var fy = groundY + H * 0.055;
+    var fy = groundY + H * 0.065;
     drawFox(g, fx, fy, u);
     return c;
   }
