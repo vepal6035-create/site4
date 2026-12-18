@@ -57,7 +57,7 @@
   var TREE_PALE = ['#a7bccf', '#b1c5d6', '#bccfdf'];
   var TRUNK = ['#6a584a', '#74604f', '#5e4d40'];
   var HOUSE_WALL = ['#6e8295', '#788c9f', '#65798c'];
-  var HOUSE_ROOF = ['#4c6277', '#566c81'];
+  var HOUSE_ROOF = ['#3f5670', '#47607a'];
   var WINDOW = ['#f6c96a', '#f3bd52', '#ffd97f'];
   var SMOKE = ['#d5e1ec', '#c8d7e5', '#e0eaf3'];
   var GROUND = ['#dbe8f4', '#e5eff9', '#d0e2f0'];
@@ -98,6 +98,45 @@
       }
     }
   }
+  function raster(x0, y0, x1, y1, st, kindFn) {
+    var i0 = Math.floor(x0 / st), i1 = Math.ceil(x1 / st);
+    var j0 = Math.floor(y0 / st), j1 = Math.ceil(y1 / st);
+    var cols = i1 - i0 + 1, rows = j1 - j0 + 1;
+    var mask = new Uint8Array(cols * rows);
+    for (var j = j0; j <= j1; j++) {
+      for (var i = i0; i <= i1; i++) {
+        var k = kindFn((i + 0.5) * st, (j + 0.5) * st);
+        if (k) mask[(j - j0) * cols + (i - i0)] = k;
+      }
+    }
+    return { i0: i0, j0: j0, cols: cols, rows: rows, mask: mask, st: st };
+  }
+
+  function paintRaster(g, R, fsz, r, palettes, outline, glowKind) {
+    var st = R.st;
+    for (var j = 0; j < R.rows; j++) {
+      for (var i = 0; i < R.cols; i++) {
+        var k = R.mask[j * R.cols + i];
+        if (!k) continue;
+        var edge = i === 0 || j === 0 || i === R.cols - 1 || j === R.rows - 1 ||
+          !R.mask[j * R.cols + i - 1] || !R.mask[j * R.cols + i + 1] ||
+          !R.mask[(j - 1) * R.cols + i] || !R.mask[(j + 1) * R.cols + i];
+        var x = (R.i0 + i + 0.5) * st, y = (R.j0 + j + 0.5) * st;
+        if (k === glowKind) {
+          g.save();
+          g.shadowColor = 'rgba(246, 198, 100, 0.95)';
+          g.shadowBlur = st * 3;
+          put(g, x, y, pick(r, CHARS), pick(r, palettes[k]), fsz, 1);
+          g.restore();
+        } else if (edge && outline) {
+          put(g, x, y, pick(r, CHARS), outline, fsz, 1);
+        } else {
+          put(g, x, y, pick(r, CHARS), pick(r, palettes[k] || palettes[1]), fsz, 1);
+        }
+      }
+    }
+  }
+
   function drawTree(g, tx, baseY, h, halfW, r, opts) {
     opts = opts || {};
     var palette = opts.pale ? TREE_PALE : TREE;
@@ -133,58 +172,49 @@
 
   function drawHouse(g, hx, baseY, r) {
     var st = Math.max(4.5, cell * 0.72);
-    var fsz = st * 1.15;
-    var w = Math.max(96, H * 0.150);        // wall width
-    var wallH = Math.max(54, H * 0.085);
-    var roofH = Math.max(44, H * 0.070);
-    var over = w * 0.18;                    // roof overhang each side
+    var fsz = st * 1.1;
+    var w = Math.max(110, H * 0.160);       // wall width
+    var wallH = Math.max(58, H * 0.090);
+    var roofH = Math.max(50, H * 0.075);
     var halfW = w / 2;
-    var roofHalf = halfW + over;
+    var roofHalf = halfW + w * 0.20;
+    var yTop = baseY - wallH - roofH;
+    var dx = w * 0.30;                       // chimney offset
+    var ySurf = yTop + roofH * dx / roofHalf; // roof surface above chimney
+    var wx = hx + w * 0.16, wy = baseY - wallH * 0.55;
+    var doorL = hx - w * 0.34, doorR = hx - w * 0.04, doorT = baseY - wallH * 0.62;
+    var chTop = ySurf - 4.2 * st;
 
-    // walls
-    grid(g, hx - halfW, baseY - wallH, hx + halfW, baseY, function (x, y) {
-      var px = (x - hx), py = (y - baseY);
-      // door (left part of facade)
-      if (py > -wallH * 0.52 && px < -w * 0.08 && px > -w * 0.30) {
-        if (r() < 0.9) put(g, x, y, pick(r, CHARS), '#46596d', fsz, 1);
-        return;
+    // kind: 1 wall, 2 roof, 3 door, 4 window, 5 chimney, 6 roof snow, 7 chimney cap
+    function kind(x, y) {
+      var px = x - hx;
+      if (Math.abs(x - (hx + dx)) <= st * 1.05 && y >= chTop && y <= ySurf + 6) {
+        return y <= chTop + st * 1.1 ? 7 : 5;
       }
-      if (r() < 0.96) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_WALL), fsz, 1);
-    }, st);
-
-    // roof (triangle)
-    grid(g, hx - roofHalf, baseY - wallH - roofH, hx + roofHalf, baseY - wallH, function (x, y) {
-      var frac = (y - (baseY - wallH - roofH)) / roofH; // 0 at top, 1 at eaves
-      var hw = roofHalf * frac;
-      if (Math.abs(x - hx) > hw) return;
-      // snow edge on the roof top-left slope
-      var edge = hw - Math.abs(x - hx) < st * 1.1 && frac < 0.8;
-      var col = (edge && r() < 0.55) ? pick(r, TREE_SNOW) : pick(r, HOUSE_ROOF);
-      if (r() < 0.97) put(g, x, y, pick(r, CHARS), col, fsz, 1);
-    }, st);
-
-    // glowing window (2x2 cells of finer step)
-    var wx = hx + w * 0.16, wy = baseY - wallH * 0.58;
-    g.save();
-    g.shadowColor = 'rgba(246, 198, 100, 0.95)';
-    g.shadowBlur = st * 3;
-    for (var dy = -1; dy <= 0; dy++) {
-      for (var dx = -1; dx <= 0; dx++) {
-        put(g, wx + dx * st, wy + dy * st, pick(r, CHARS), pick(r, WINDOW), fsz * 1.1, 1);
+      if (Math.abs(x - wx) <= st * 1.6 && Math.abs(y - wy) <= st * 1.6) return 4;
+      if (x >= doorL && x <= doorR && y >= doorT && y <= baseY) return 3;
+      if (y >= yTop && y < baseY - wallH) {
+        var frac = (y - yTop) / roofH;
+        var hw = roofHalf * frac;
+        if (Math.abs(px) > hw) return 0;
+        if (frac < 0.5 && hw - Math.abs(px) < st * 1.3) return 6;
+        return 2;
       }
+      if (y >= baseY - wallH && y <= baseY && Math.abs(px) <= halfW) return 1;
+      return 0;
     }
-    g.restore();
 
-    // chimney with smoke
-    var cx = hx + w * 0.24;
-    var cTop = baseY - wallH - roofH * 0.45;
-    grid(g, cx - st, cTop - st * 1.6, cx + st, baseY - wallH - roofH * 0.15, function (x, y) {
-      if (r() < 0.92) put(g, x, y, pick(r, CHARS), pick(r, HOUSE_ROOF), fsz, 1);
-    }, st);
+    var R = raster(hx - roofHalf - st, yTop - 5 * st, hx + roofHalf + st, baseY + st, st, kind);
+    paintRaster(g, R, fsz, r,
+      { 1: HOUSE_WALL, 2: HOUSE_ROOF, 3: ['#2c3a49', '#334153'], 4: WINDOW, 5: HOUSE_ROOF, 6: TREE_SNOW, 7: TREE_SNOW },
+      '#33465a', 4);
+
+    // smoke from the chimney
+    var smx = hx + dx, smy = chTop - st * 0.9;
     for (var s = 0; s < 5; s++) {
       put(g,
-        cx + st * (0.3 + s * 0.5) + Math.sin(s * 1.7) * st * 0.7,
-        cTop - st * (2.2 + s * 1.15),
+        smx + st * (0.2 + s * 0.5) + Math.sin(s * 1.7) * st * 0.7,
+        smy - st * (0.8 + s * 1.15),
         pick(r, CHARS), pick(r, SMOKE), fsz * 0.95, 0.7 - s * 0.12);
     }
   }
@@ -193,14 +223,14 @@
     grid(g, 0, groundY - cell * 0.5, W, H, function (x, y) {
       if (y < groundY - cell * 0.5) return;
       var depth = Math.min(1, (y - groundY) / Math.max(1, H - groundY));
-      var p = 0.10 + depth * 0.16;
+      var p = 0.13 + depth * 0.20;
       if (r() < p) put(g, x, y, pick(r, CHARS), pick(r, GROUND), fs * 0.88, 0.85);
     });
     for (var k = 0; k < 2; k++) {
       var baseY = groundY + H * (0.035 + k * 0.055);
       for (var x = cell * 0.5; x < W; x += cell * 1.15) {
         var y = baseY + Math.sin((x / W) * Math.PI * 2.4 + k * 2.1) * H * 0.006;
-        if (r() < 0.6) put(g, x, y, pick(r, CHARS), pick(r, GROUND), fs * 0.9, 0.75);
+        if (r() < 0.7) put(g, x, y, pick(r, CHARS), pick(r, GROUND), fs * 0.9, 0.75);
       }
     }
   }
@@ -217,21 +247,21 @@
     g.textBaseline = 'middle';
     var r = rng(20261218);
 
-    drawTree(g, W * 0.735, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
+    drawTree(g, W * 0.660, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
     drawTree(g, W * 0.575, groundY - H * 0.055, H * 0.085, H * 0.030, r, { pale: true, density: 0.75 });
     drawTree(g, W * 0.615, groundY - H * 0.048, H * 0.065, H * 0.024, r, { pale: true, density: 0.75 });
-    drawHouse(g, W * 0.790, groundY - H * 0.040, r);
+    drawHouse(g, W * 0.795, groundY - H * 0.040, r);
 
     drawTree(g, W * 0.085, groundY, H * 0.46, H * 0.150, r);
     drawTree(g, W * 0.185, groundY + H * 0.005, H * 0.33, H * 0.108, r);
     drawTree(g, W * 0.030, groundY + H * 0.010, H * 0.23, H * 0.075, r);
-    drawTree(g, W * 0.945, groundY, H * 0.43, H * 0.140, r);
-    drawTree(g, W * 1.005, groundY + H * 0.005, H * 0.29, H * 0.095, r);
+    drawTree(g, W * 0.965, groundY, H * 0.43, H * 0.140, r);
+    drawTree(g, W * 1.030, groundY + H * 0.005, H * 0.29, H * 0.095, r);
 
     drawGround(g, r);
 
-    var u = Math.min(H * 0.17, (W - 20) / 2.5);
-    var fx = Math.max(W * 0.27, 10 + 2.15 * u);
+    var u = Math.min(H * 0.155, (W - 24) / 2.6);
+    var fx = Math.max(W * 0.34, 10 + 2.00 * u);
     var fy = groundY + H * 0.065;
     drawFox(g, fx, fy, u);
     return c;
@@ -240,7 +270,7 @@
     var r = rng(77031);
     var u = fh;
     var st = Math.max(4.5, cell * 0.72);
-    var fsz = st * 1.18;
+    var fsz = st * 1.1;
 
     function inTri(px, py, ax, ay, bx, by, cx, cy) {
       var d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
@@ -266,10 +296,11 @@
       return segDist(px, py, ax, ay, bx, by) <= rad;
     }
 
+    // bushy tail: quadratic bezier, radius swells in the middle
     var tailPts = [];
-    var p0x = -1.20, p0y = -0.64, p1x = -1.70, p1y = -0.95, p2x = -2.02, p2y = -0.34;
-    for (var s = 0; s <= 28; s++) {
-      var t = s / 28, mt = 1 - t;
+    var p0x = -0.95, p0y = -0.72, p1x = -1.45, p1y = -1.15, p2x = -1.72, p2y = -1.62;
+    for (var s = 0; s <= 30; s++) {
+      var t = s / 30, mt = 1 - t;
       tailPts.push({
         x: mt * mt * p0x + 2 * mt * t * p1x + t * t * p2x,
         y: mt * mt * p0y + 2 * mt * t * p1y + t * t * p2y,
@@ -291,57 +322,47 @@
       return { d: best, t: bestT };
     }
     function tailRadius(t) {
-      return 0.060 + Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.04)), 0.8) * 0.130;
+      return 0.10 + Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.06)), 0.75) * 0.10;
     }
 
-    function body(px, py) { return inEllipse(px, py, -0.65, -0.64, 0.50, 0.21); }
-    function haunch(px, py) { return inEllipse(px, py, -1.02, -0.60, 0.18, 0.19); }
-    function chest(px, py) { return inEllipse(px, py, -0.24, -0.56, 0.14, 0.15); }
-    function head(px, py) { return inEllipse(px, py, 0.00, -0.84, 0.150, 0.145); }
-    function snout(px, py) { return inTri(px, py, 0.02, -0.90, 0.02, -0.72, 0.30, -0.80); }
-    function ear1(px, py) { return inTri(px, py, -0.05, -0.94, 0.02, -1.14, 0.10, -0.92); }
-    function ear2(px, py) { return inTri(px, py, -0.17, -0.92, -0.12, -1.10, -0.02, -0.90); }
+    function body(px, py) { return inEllipse(px, py, -0.55, -0.66, 0.44, 0.25); }
+    function haunch(px, py) { return inEllipse(px, py, -0.94, -0.62, 0.22, 0.27); }
+    function chest(px, py) { return inEllipse(px, py, -0.20, -0.66, 0.16, 0.24); }
+    function head(px, py) { return inEllipse(px, py, 0.14, -1.06, 0.21, 0.195); }
+    function snout(px, py) { return inTri(px, py, 0.24, -1.17, 0.24, -0.97, 0.56, -1.06); }
+    function ear1(px, py) { return inTri(px, py, 0.18, -1.20, 0.40, -1.17, 0.32, -1.52); }
+    function ear2(px, py) { return inTri(px, py, -0.02, -1.22, 0.18, -1.20, 0.07, -1.54); }
     function neck(px, py) {
-      return inTri(px, py, -0.32, -0.80, -0.02, -0.90, -0.06, -0.62) ||
-             inTri(px, py, -0.32, -0.80, -0.06, -0.62, -0.36, -0.54);
+      return inTri(px, py, -0.32, -0.86, 0.14, -1.12, 0.04, -0.58) ||
+             inTri(px, py, -0.32, -0.86, 0.04, -0.58, -0.36, -0.56);
     }
-    function leg1(px, py) { return inCapsule(px, py, -0.12, -0.52, -0.06, -0.004, 0.032); }
-    function leg2(px, py) { return inCapsule(px, py, -0.25, -0.50, -0.30, -0.004, 0.028); }
-    function leg3(px, py) { return inCapsule(px, py, -0.95, -0.52, -0.88, -0.004, 0.036); }
-    function leg4(px, py) { return inCapsule(px, py, -1.10, -0.50, -1.18, -0.004, 0.030); }
+    function leg1(px, py) { return inCapsule(px, py, -0.30, -0.54, -0.26, -0.01, 0.045); }
+    function leg2(px, py) { return inCapsule(px, py, -0.16, -0.54, -0.11, -0.01, 0.050); }
+    function leg3(px, py) { return inCapsule(px, py, -0.86, -0.54, -0.94, -0.01, 0.055); }
+    function leg4(px, py) { return inCapsule(px, py, -1.02, -0.52, -1.10, -0.01, 0.045); }
 
-    var x0 = fx - 2.15 * u, x1 = fx + 0.33 * u;
-    var y0 = fy - 1.17 * u, y1 = fy + 0.01 * u;
-    grid(g, x0, y0, x1, y1, function (gx, gy) {
-      var px = (gx - fx) / u;
-      var py = (gy - fy) / u;
-      var color = null;
-      if (body(px, py)) {
-        color = (chest(px, py) || py > -0.52) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
-      } else if (haunch(px, py)) {
-        color = pick(r, FOX_ORANGE);
-      } else if (neck(px, py)) {
-        color = (py > -0.64) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
-      } else if (ear1(px, py) || ear2(px, py)) {
-        color = py < -1.04 ? pick(r, FOX_LEG) : pick(r, FOX_ORANGE);
-      } else if (head(px, py)) {
-        color = inEllipse(px, py, 0.06, -0.77, 0.060, 0.050) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
-      } else if (snout(px, py)) {
-        color = py > -0.81 ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
-      } else if (leg1(px, py) || leg2(px, py) || leg3(px, py) || leg4(px, py)) {
-        color = pick(r, FOX_LEG);
-      } else {
-        var ti = tailInfo(px, py);
-        if (ti.d <= tailRadius(ti.t)) {
-          color = ti.t > 0.74 ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
-        }
-      }
-      if (!color) return;
-      put(g, gx, gy, pick(r, CHARS), color, fsz, 1);
-    }, st);
+    // kind: 1 orange, 2 cream, 3 dark legs, 4 dark ear tips
+    function kind(x, y) {
+      var px = (x - fx) / u, py = (y - fy) / u;
+      if (ear1(px, py) || ear2(px, py)) return py < -1.42 ? 4 : 1;
+      if (head(px, py)) return inEllipse(px, py, 0.23, -1.10, 0.11, 0.075) ? 2 : 1;
+      if (snout(px, py)) return py > -1.06 ? 2 : 1;
+      if (neck(px, py)) return py > -0.82 ? 2 : 1;
+      if (chest(px, py)) return 2;
+      if (body(px, py)) return py > -0.47 ? 2 : 1;
+      if (haunch(px, py)) return 1;
+      if (leg1(px, py) || leg2(px, py) || leg3(px, py) || leg4(px, py)) return 3;
+      var ti = tailInfo(px, py);
+      if (ti.d <= tailRadius(ti.t)) return ti.t > 0.74 ? 2 : 1;
+      return 0;
+    }
 
-    put(g, fx + 0.075 * u, fy - 0.885 * u, '0', '#33241a', fsz * 1.05, 1);
-    put(g, fx + 0.285 * u, fy - 0.800 * u, '0', '#2c1e15', fsz * 1.05, 1);
+    var R = raster(fx - 2.00 * u, fy - 1.90 * u, fx + 0.60 * u, fy + 0.04 * u, st, kind);
+    paintRaster(g, R, fsz, r, { 1: FOX_ORANGE, 2: FOX_CREAM, 3: FOX_LEG, 4: ['#4a3020', '#3d2818'] }, '#6b3a14', -1);
+
+    // eye and nose
+    put(g, fx + 0.27 * u, fy - 1.13 * u, '0', '#2c1e15', fsz * 1.1, 1);
+    put(g, fx + 0.535 * u, fy - 1.06 * u, '0', '#241812', fsz * 1.1, 1);
   }
   function initFlakes() {
     flakes = [];
