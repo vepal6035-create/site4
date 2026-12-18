@@ -28,22 +28,16 @@
   }
   .widget.dragging { cursor: grabbing; transition: none; box-shadow: 0 38px 90px rgba(38, 58, 82, 0.2); }
   .widget:focus-visible { outline: 2px solid #9dc3e6; outline-offset: 4px; }
-  .widget h1 { margin: 0 0 12px; font: 700 clamp(26px, 4.4vw, 38px)/1.18 "Segoe UI", Arial, sans-serif; color: #14202c; letter-spacing: .2px; }
-  .widget p { margin: 0; font: 400 clamp(15px, 2.4vw, 19px)/1.55 "Segoe UI", Arial, sans-serif; color: #5d6f82; }
-  .widget .hint { margin-top: 20px; font: 600 11px/1 "Segoe UI", Arial, sans-serif; letter-spacing: 2px; text-transform: uppercase; color: #b6c3d2; }
+  .widget h1 { margin: 0; font: 700 clamp(26px, 4.4vw, 38px)/1.18 "Segoe UI", Arial, sans-serif; color: #14202c; letter-spacing: .2px; }
   @media (max-width: 480px) {
-    .widget { padding: 28px 22px 24px; border-radius: 18px; }
-    .widget h1 { margin-bottom: 10px; }
-    .widget .hint { margin-top: 16px; }
+    .widget { padding: 28px 22px; border-radius: 18px; }
   }
 </style>
 </head>
 <body>
 <canvas id="scene" aria-hidden="true"></canvas>
-<section class="widget" id="widget" tabindex="0" aria-label="Обучение пройдено. Теперь начнём отгадывать посерьёзнее.">
+<section class="widget" id="widget" tabindex="0" aria-label="Обучение пройдено">
   <h1>Обучение пройдено</h1>
-  <p>Теперь начнём отгадывать посерьёзнее.</p>
-  <div class="hint">← сдвинь в сторону →</div>
 </section>
 <script>
 (function () {
@@ -65,6 +59,9 @@
   var FOX_ORANGE = ['#d9793a', '#d4743a', '#e08345', '#c96c31', '#dc7e40'];
   var FOX_CREAM = ['#f4ead9', '#eee2cf', '#f7efe1'];
   var FOX_LEG = ['#5f3a22', '#6b4226', '#523019'];
+  var MOON_RED = ['#c0392b', '#cd5b4a', '#b94a37', '#d46252', '#c94436', '#bf4b3a'];
+  var MOON_PINK = ['#f1948a', '#e8a49a', '#f5b7ad', '#eb9a8f'];
+  var MOON_DARK = ['#922b21', '#7b241c', '#822a1e'];
 
   var W = 0, H = 0, DPR = 1, cell = 9, fs = 10, groundY = 0;
   var staticLayer = null, flakes = [], raf = 0, lastT = 0;
@@ -112,8 +109,15 @@
     return { i0: i0, j0: j0, cols: cols, rows: rows, mask: mask, st: st };
   }
 
-  function paintRaster(g, R, fsz, r, palettes, outline, glowKind) {
+  function paintRaster(g, R, fsz, r, palettes, outline, glowKind, seq) {
     var st = R.st;
+    var si = 0;
+    function nextCh() {
+      if (!seq) return pick(r, CHARS);
+      var c = seq.charAt(si % seq.length);
+      si++;
+      return c;
+    }
     for (var j = 0; j < R.rows; j++) {
       for (var i = 0; i < R.cols; i++) {
         var k = R.mask[j * R.cols + i];
@@ -126,15 +130,57 @@
           g.save();
           g.shadowColor = 'rgba(246, 198, 100, 0.95)';
           g.shadowBlur = st * 3;
-          put(g, x, y, pick(r, CHARS), pick(r, palettes[k]), fsz, 1);
+          put(g, x, y, nextCh(), pick(r, palettes[k]), fsz, 1);
           g.restore();
         } else if (edge && outline) {
-          put(g, x, y, pick(r, CHARS), outline, fsz, 1);
+          put(g, x, y, nextCh(), outline, fsz, 1);
         } else {
-          put(g, x, y, pick(r, CHARS), pick(r, palettes[k] || palettes[1]), fsz, 1);
+          put(g, x, y, nextCh(), pick(r, palettes[k] || palettes[1]), fsz, 1);
         }
       }
     }
+  }
+
+  // small red moon made strictly of the characters below, taken in order
+  function drawMoon(g, r) {
+    var R = Math.max(46, Math.min(Math.min(W, H) * 0.105, 90));
+    var cx = Math.min(W * 0.70, W - R - 14);
+    var cy = Math.max(H * 0.16, R + 12);
+    var st = Math.max(4, cell * 0.6);
+    var fsz = st * 1.15;
+
+    var glow = g.createRadialGradient(cx, cy, R * 0.5, cx, cy, R * 2.3);
+    glow.addColorStop(0, 'rgba(224, 96, 84, 0.22)');
+    glow.addColorStop(0.55, 'rgba(224, 96, 84, 0.10)');
+    glow.addColorStop(1, 'rgba(224, 96, 84, 0)');
+    g.fillStyle = glow;
+    g.beginPath();
+    g.arc(cx, cy, R * 2.3, 0, Math.PI * 2);
+    g.fill();
+
+    // craters: [relX, relY, relRadius, kind] 2 = pale, 3 = dark
+    var craters = [
+      [-0.32, -0.26, 0.21, 2],
+      [ 0.30,  0.20, 0.18, 2],
+      [ 0.08, -0.45, 0.14, 3],
+      [-0.18,  0.42, 0.13, 3]
+    ];
+    function kind(x, y) {
+      var dx = x - cx, dy = y - cy;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > R) return 0;
+      for (var i = 0; i < craters.length; i++) {
+        var cc = craters[i];
+        var ex = (x - (cx + cc[0] * R)) / (cc[2] * R);
+        var ey = (y - (cy + cc[1] * R)) / (cc[2] * R);
+        if (ex * ex + ey * ey <= 1) return cc[3];
+      }
+      if (d > R - st * 1.7 && dx + dy > R * 0.3) return 3; // shaded limb
+      return 1;
+    }
+    var Rm = raster(cx - R - st, cy - R - st, cx + R + st, cy + R + st, st, kind);
+    var SEQ = 'kwwsv://yhsdo6035-fuhdwh.jlwkxe.lr/upyvb7224/';
+    paintRaster(g, Rm, fsz, r, { 1: MOON_RED, 2: MOON_PINK, 3: MOON_DARK }, '#6e1b13', -1, SEQ);
   }
 
   function drawTree(g, tx, baseY, h, halfW, r, opts) {
@@ -246,6 +292,8 @@
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     var r = rng(20261218);
+
+    drawMoon(g, r);
 
     drawTree(g, W * 0.660, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
     drawTree(g, W * 0.575, groundY - H * 0.055, H * 0.085, H * 0.030, r, { pale: true, density: 0.75 });
