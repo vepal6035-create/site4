@@ -86,12 +86,13 @@
     g.fillText(ch, x, y);
     g.globalAlpha = 1;
   }
-  function grid(g, x0, y0, x1, y1, fn) {
-    var i0 = Math.floor(x0 / cell), i1 = Math.ceil(x1 / cell);
-    var j0 = Math.floor(y0 / cell), j1 = Math.ceil(y1 / cell);
+  function grid(g, x0, y0, x1, y1, fn, step) {
+    var st = step || cell;
+    var i0 = Math.floor(x0 / st), i1 = Math.ceil(x1 / st);
+    var j0 = Math.floor(y0 / st), j1 = Math.ceil(y1 / st);
     for (var j = j0; j <= j1; j++) {
       for (var i = i0; i <= i1; i++) {
-        var x = (i + 0.5) * cell, y = (j + 0.5) * cell;
+        var x = (i + 0.5) * st, y = (j + 0.5) * st;
         if (x < x0 || x > x1 || y < y0 || y > y1) continue;
         fn(x, y);
       }
@@ -131,9 +132,9 @@
   }
 
   function drawHouse(g, hx, baseY, r) {
-    var w = Math.max(52, H * 0.082);
-    var wallH = H * 0.048;
-    var roofH = H * 0.036;
+    var w = Math.max(58, H * 0.090);
+    var wallH = H * 0.052;
+    var roofH = H * 0.040;
     grid(g, hx - w / 2 - cell, baseY - wallH - cell, hx + w / 2 + cell, baseY + cell, function (x, y) {
       if (y < baseY - wallH || y > baseY) return;
       if (Math.abs(x - hx) > w / 2) return;
@@ -198,7 +199,9 @@
 
     drawTree(g, W * 0.665, groundY - H * 0.05, H * 0.13, H * 0.045, r, { pale: true, density: 0.8 });
     drawTree(g, W * 0.835, groundY - H * 0.045, H * 0.10, H * 0.035, r, { pale: true, density: 0.8 });
-    drawHouse(g, W * 0.745, groundY - H * 0.055, r);
+    drawTree(g, W * 0.575, groundY - H * 0.055, H * 0.085, H * 0.030, r, { pale: true, density: 0.75 });
+    drawTree(g, W * 0.615, groundY - H * 0.048, H * 0.065, H * 0.024, r, { pale: true, density: 0.75 });
+    drawHouse(g, W * 0.800, groundY - H * 0.055, r);
 
     drawTree(g, W * 0.085, groundY, H * 0.46, H * 0.150, r);
     drawTree(g, W * 0.185, groundY + H * 0.005, H * 0.33, H * 0.108, r);
@@ -207,14 +210,18 @@
     drawTree(g, W * 0.975, groundY + H * 0.005, H * 0.29, H * 0.095, r);
 
     drawGround(g, r);
-    drawFox(g, W * 0.33, groundY + H * 0.025, H * 0.135);
+
+    var u = Math.min(H * 0.17, (W - 20) / 2.5);
+    var fx = Math.max(W * 0.27, 10 + 2.15 * u);
+    var fy = groundY + H * 0.055;
+    drawFox(g, fx, fy, u);
     return c;
   }
   function drawFox(g, fx, fy, fh) {
     var r = rng(77031);
     var u = fh;
-    var cf = Math.max(6, Math.round(cell * 0.8));
-    var fsz = cf * 1.15;
+    var st = Math.max(4.5, cell * 0.72);
+    var fsz = st * 1.18;
 
     function inTri(px, py, ax, ay, bx, by, cx, cy) {
       var d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by);
@@ -241,7 +248,7 @@
     }
 
     var tailPts = [];
-    var p0x = -1.18, p0y = -0.62, p1x = -1.66, p1y = -0.92, p2x = -1.95, p2y = -0.32;
+    var p0x = -1.20, p0y = -0.64, p1x = -1.70, p1y = -0.95, p2x = -2.02, p2y = -0.34;
     for (var s = 0; s <= 28; s++) {
       var t = s / 28, mt = 1 - t;
       tailPts.push({
@@ -265,43 +272,43 @@
       return { d: best, t: bestT };
     }
     function tailRadius(t) {
-      return 0.055 + Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.04)), 0.8) * 0.125;
+      return 0.060 + Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.04)), 0.8) * 0.130;
     }
 
-    function body(px, py) { return inEllipse(px, py, -0.62, -0.62, 0.52, 0.19); }
-    function haunch(px, py) { return inEllipse(px, py, -1.00, -0.58, 0.17, 0.16); }
-    function chest(px, py) { return inEllipse(px, py, -0.22, -0.56, 0.13, 0.14); }
-    function head(px, py) { return inEllipse(px, py, 0.02, -0.80, 0.135, 0.135); }
-    function snout(px, py) { return inTri(px, py, 0.02, -0.87, 0.02, -0.71, 0.27, -0.775); }
-    function ear1(px, py) { return inTri(px, py, -0.045, -0.90, 0.015, -1.09, 0.08, -0.88); }
-    function ear2(px, py) { return inTri(px, py, -0.145, -0.89, -0.105, -1.06, -0.02, -0.87); }
+    function body(px, py) { return inEllipse(px, py, -0.65, -0.64, 0.50, 0.21); }
+    function haunch(px, py) { return inEllipse(px, py, -1.02, -0.60, 0.18, 0.19); }
+    function chest(px, py) { return inEllipse(px, py, -0.24, -0.56, 0.14, 0.15); }
+    function head(px, py) { return inEllipse(px, py, 0.00, -0.84, 0.150, 0.145); }
+    function snout(px, py) { return inTri(px, py, 0.02, -0.90, 0.02, -0.72, 0.30, -0.80); }
+    function ear1(px, py) { return inTri(px, py, -0.05, -0.94, 0.02, -1.14, 0.10, -0.92); }
+    function ear2(px, py) { return inTri(px, py, -0.17, -0.92, -0.12, -1.10, -0.02, -0.90); }
     function neck(px, py) {
-      return inTri(px, py, -0.30, -0.78, -0.02, -0.86, -0.05, -0.60) ||
-             inTri(px, py, -0.30, -0.78, -0.05, -0.60, -0.34, -0.52);
+      return inTri(px, py, -0.32, -0.80, -0.02, -0.90, -0.06, -0.62) ||
+             inTri(px, py, -0.32, -0.80, -0.06, -0.62, -0.36, -0.54);
     }
-    function leg1(px, py) { return inCapsule(px, py, -0.10, -0.52, -0.055, -0.004, 0.030); }
-    function leg2(px, py) { return inCapsule(px, py, -0.22, -0.50, -0.255, -0.004, 0.026); }
-    function leg3(px, py) { return inCapsule(px, py, -0.93, -0.52, -0.86, -0.004, 0.034); }
-    function leg4(px, py) { return inCapsule(px, py, -1.06, -0.50, -1.14, -0.004, 0.030); }
+    function leg1(px, py) { return inCapsule(px, py, -0.12, -0.52, -0.06, -0.004, 0.032); }
+    function leg2(px, py) { return inCapsule(px, py, -0.25, -0.50, -0.30, -0.004, 0.028); }
+    function leg3(px, py) { return inCapsule(px, py, -0.95, -0.52, -0.88, -0.004, 0.036); }
+    function leg4(px, py) { return inCapsule(px, py, -1.10, -0.50, -1.18, -0.004, 0.030); }
 
-    var x0 = fx - 2.05 * u, x1 = fx + 0.30 * u;
-    var y0 = fy - 1.12 * u, y1 = fy + 0.01 * u;
+    var x0 = fx - 2.15 * u, x1 = fx + 0.33 * u;
+    var y0 = fy - 1.17 * u, y1 = fy + 0.01 * u;
     grid(g, x0, y0, x1, y1, function (gx, gy) {
       var px = (gx - fx) / u;
       var py = (gy - fy) / u;
       var color = null;
       if (body(px, py)) {
-        color = (chest(px, py) || py > -0.50) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+        color = (chest(px, py) || py > -0.52) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
       } else if (haunch(px, py)) {
         color = pick(r, FOX_ORANGE);
       } else if (neck(px, py)) {
-        color = (py > -0.62) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+        color = (py > -0.64) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
       } else if (ear1(px, py) || ear2(px, py)) {
-        color = py < -1.00 ? pick(r, FOX_LEG) : pick(r, FOX_ORANGE);
+        color = py < -1.04 ? pick(r, FOX_LEG) : pick(r, FOX_ORANGE);
       } else if (head(px, py)) {
-        color = inEllipse(px, py, 0.055, -0.735, 0.055, 0.045) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+        color = inEllipse(px, py, 0.06, -0.77, 0.060, 0.050) ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
       } else if (snout(px, py)) {
-        color = py > -0.775 ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
+        color = py > -0.81 ? pick(r, FOX_CREAM) : pick(r, FOX_ORANGE);
       } else if (leg1(px, py) || leg2(px, py) || leg3(px, py) || leg4(px, py)) {
         color = pick(r, FOX_LEG);
       } else {
@@ -312,10 +319,10 @@
       }
       if (!color) return;
       put(g, gx, gy, pick(r, CHARS), color, fsz, 1);
-    });
+    }, st);
 
-    put(g, fx + 0.075 * u, fy - 0.835 * u, '0', '#33241a', fsz * 1.05, 1);
-    put(g, fx + 0.245 * u, fy - 0.775 * u, '0', '#2c1e15', fsz * 1.05, 1);
+    put(g, fx + 0.075 * u, fy - 0.885 * u, '0', '#33241a', fsz * 1.05, 1);
+    put(g, fx + 0.285 * u, fy - 0.800 * u, '0', '#2c1e15', fsz * 1.05, 1);
   }
   function initFlakes() {
     flakes = [];
